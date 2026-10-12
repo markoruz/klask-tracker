@@ -70,21 +70,22 @@ body{
 
 /* Sidopanel --------------------------------------------------------------- */
 .side{display:flex;flex-direction:column;gap:18px}
-.player-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.player-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
 .player-check{
-  display:flex;align-items:center;gap:9px;padding:9px;
+  display:flex;align-items:center;gap:9px;padding:9px;min-width:0;
   border:1px solid var(--line);border-radius:11px;background:var(--panel);cursor:pointer;
 }
 .player-check:hover{border-color:var(--line2)}
 .player-check input{accent-color:var(--teal);width:17px;height:17px}
 /* Mindre avatarer än global.css standard (40px) */
 .avatar{--avatar-size:30px;font-size:11px}
-.player-name{font-size:12px;font-weight:850;overflow:hidden;text-overflow:ellipsis}
+.player-meta{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;flex:1}
+.player-name{font-size:12px;font-weight:850;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .select-tools{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .count{font-size:11px;color:var(--muted)}
 
 /* "Klar"-markering: spelare som redan är med i nästa omgång och inte ska lottas. */
-.player-check .done-btn{margin-left:auto;flex:none;border:1px solid var(--line2);background:transparent;color:var(--muted);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:850;font-family:inherit;cursor:pointer}
+.player-check .done-btn{flex:none;border:1px solid var(--line2);background:transparent;color:var(--muted);border-radius:999px;padding:2px 9px;font-size:11px;font-weight:850;font-family:inherit;cursor:pointer}
 .player-check .done-btn.on{background:var(--teal);border-color:var(--teal);color:#fff}
 :root[data-theme="dark"] .player-check .done-btn.on{color:#0b1b2a}
 .team-block{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card2)}
@@ -107,10 +108,6 @@ body{
 .place{font-size:19px;font-weight:950;color:var(--teal)}
 .empty{color:var(--muted);font-size:12px}
 .save-row{margin-top:12px;display:grid;gap:8px}
-.notice{
-  padding:13px;border-radius:12px;background:var(--card2);border:1px solid var(--line);
-  color:var(--muted);font-size:12px;line-height:1.5;
-}
 
 /* Adminspärr -------------------------------------------------------------- */
 .guard{position:fixed;inset:0;background:var(--bg);z-index:99;display:grid;place-items:center}
@@ -192,7 +189,6 @@ body{
         <div id="results" class="results"></div>
         <div class="save-row">
           <button id="useDraw" class="btn btn-primary" disabled>Använd i nästa omgång</button>
-          <div class="notice">När du använder lottningen sparas spelarna i <b>klask_state</b>. De fylls sedan automatiskt i under Registrera omgång på Tabell-sidan.</div>
         </div>
       </section>
     </aside>
@@ -251,8 +247,10 @@ function renderPlayers(){
     const id=Number(p.id), isSel=selected.has(id), isDone=done.has(id);
     const l=document.createElement('label');
     l.className='player-check';
-    l.innerHTML=`<input type="checkbox" ${isSel?'checked':''}><span>${avatarHtml(p)}</span><span class="player-name">${Klask.esc(p.name)}</span>`+
-      (isSel?`<button type="button" class="done-btn${isDone?' on':''}" aria-pressed="${isDone}" title="Redan klar för nästa omgång — lottas inte">Klar</button>`:'');
+    l.innerHTML=`<input type="checkbox" ${isSel?'checked':''}><span>${avatarHtml(p)}</span>`+
+      `<span class="player-meta"><span class="player-name">${Klask.esc(p.name)}</span>`+
+      (isSel?`<button type="button" class="done-btn${isDone?' on':''}" aria-pressed="${isDone}" title="Redan klar för nästa omgång — lottas inte">Klar</button>`:'')+
+      `</span>`;
     l.querySelector('input').onchange=e=>{
       if(spinning||drawAllRunning){ e.target.checked=!e.target.checked; return }
       if(e.target.checked) selected.add(id); else { selected.delete(id); done.delete(id); }
