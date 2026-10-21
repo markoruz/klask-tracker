@@ -149,6 +149,23 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
 .rivalry-feature .rivalry-person-copy small{display:block;margin:2px 0 0;color:var(--muted);font-size:11px;line-height:1.45}
 .rivalry-loss-pct{color:var(--text);font-weight:950}
 
+/* Vanligaste motståndare (topp 3 efter antal matcher tillsammans) ---------- */
+.top-opponents{margin:0 0 10px;padding:13px 14px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,var(--panel),var(--card2))}
+.top-opp-head{color:var(--text);font-size:10px;font-weight:950;letter-spacing:.045em;text-transform:uppercase;margin-bottom:10px}
+.top-opp-list{display:grid;gap:8px}
+.top-opp-row{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
+.top-opp-row:hover{border-color:var(--teal)}
+.top-opp-rank{flex:none;width:22px;height:22px;border-radius:50%;background:var(--card2);color:var(--teal);font-size:12px;font-weight:950;display:grid;place-items:center}
+.top-opp-avatar{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;font-size:14px;font-weight:950;color:var(--teal)}
+.top-opp-main{flex:1;min-width:0}
+.top-opp-main b{display:block;font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-opp-main small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.top-opp-bar{display:block;height:4px;margin-top:6px;border-radius:2px;background:var(--card2);overflow:hidden}
+.top-opp-bar i{display:block;height:100%;border-radius:2px;background:var(--teal)}
+.top-opp-loss{flex:none;text-align:right;color:var(--muted);font-size:11px;line-height:1.5}
+.top-opp-loss strong{color:var(--text);font-weight:950}
+@media(max-width:650px){.top-opp-row{flex-wrap:wrap}.top-opp-loss{flex-basis:100%;text-align:left}}
+
 .h2h-grid{display:grid;grid-template-columns:1fr;gap:10px;align-items:stretch}
 .h2h-combined-card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;display:grid;grid-template-columns:minmax(160px,.8fr) minmax(0,1.6fr);gap:16px;align-items:center;min-width:0}
 /* Väljaren är medvetet utan egen yta — den ligger inne i .h2h-combined-card. */
@@ -275,6 +292,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     <div class="section-head"><div><div class="eyebrow">Dueller</div><h2>Rivalitet &amp; H2H</h2></div></div>
     <div class="rivalry-layout">
       <div id="rivalrySummary" class="rivalry-summary"></div>
+      <div id="topOpponents" class="top-opponents hidden"></div>
       <div id="h2h" class="h2h-grid"></div>
     </div>
   </section>
@@ -431,6 +449,9 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     return { ps, archived, all, wins, podiums, bestPosition, bestScore, longest, currentStreak, badges };
   }
 
+  // Svenskt genitiv: "Marko" → "Markos", men namn som slutar på s/x/z får ingen extra s ("Marcus").
+  const gen = name => /[sxz]$/i.test(name) ? name : name + 's';
+
   function rivalryMetrics() {
     const rounds = allTimeRounds();
     const others = players.filter(p => Number(p.id) !== playerId);
@@ -448,7 +469,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     const rival = rows[0] || null;
     const danger = [...rows].sort((a, b) => b.myLoss - a.myLoss || b.together - a.together)[0] || null;
     const victim = [...rows].sort((a, b) => b.oppLoss - a.oppLoss || b.together - a.together)[0] || null;
-    return { rival, danger, victim };
+    return { rival, danger, victim, top: rows.slice(0, 3) };
   }
 
   /* ---------------------------------------------------------------------------
@@ -501,8 +522,6 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
         `<div class="rivalry-person">${avatar(r)}<div class="rivalry-person-copy"><b>${esc(r.opp.name)}</b>${details(r)}</div></div></div>`
       : `<div class="rivalry-card rivalry-feature"><span class="rivalry-label">${label}</span>` +
         `<div class="rivalry-person"><div class="rivalry-person-copy"><b>–</b><small>Ingen data ännu</small></div></div></div>`;
-    // Svenskt genitiv: "Marko" → "Markos", men namn som slutar på s/x/z får ingen extra s ("Marcus").
-    const gen = name => /[sxz]$/i.test(name) ? name : name + 's';
     const myPct = x => `<small>${x.together} matcher tillsammans</small><small>${esc(gen(profilePlayer.name))} förlustprocent: <strong class="rivalry-loss-pct">${x.together ? (x.myLoss / x.together * 100).toFixed(0) : 0}%</strong></small>`;
 
     $('#rivalrySummary').innerHTML =
@@ -704,6 +723,30 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
       : '<span style="color:var(--muted)">Ingen formdata</span>';
   }
 
+  /* De tre spelare man mött flest gånger (hela karriären, samma underlag som
+     "Största rival" — nummer 1 är alltså alltid densamma). Klick väljer personen i H2H. */
+  function renderTopOpponents() {
+    const root = $('#topOpponents');
+    const top = rivalryMetrics().top;
+    root.classList.toggle('hidden', !top.length);
+    if (!top.length) { root.innerHTML = ''; return; }
+    const most = top[0].together;
+    const pct = (n, of) => of ? Math.round(n / of * 100) : 0;
+    root.innerHTML = '<div class="top-opp-head">Vanligaste motståndare</div><div class="top-opp-list">' +
+      top.map((x, i) =>
+        `<button type="button" class="top-opp-row" data-opp="${x.opp.id}" title="Visa H2H mot ${esc(x.opp.name)}">` +
+        `<span class="top-opp-rank">${i + 1}</span>` +
+        Klask.renderAvatar(x.opp, x.opp, { className: 'rival-avatar top-opp-avatar', alt: x.opp.name }) +
+        `<span class="top-opp-main"><b>${esc(x.opp.name)}</b><small>${x.together} matcher tillsammans</small>` +
+        `<span class="top-opp-bar"><i style="width:${(x.together / most * 100).toFixed(1)}%"></i></span></span>` +
+        `<span class="top-opp-loss">${esc(gen(profilePlayer.name))} förlustprocent: <strong>${pct(x.myLoss, x.together)}%</strong><br>` +
+        `${esc(gen(x.opp.name))} förlustprocent: <strong>${pct(x.oppLoss, x.together)}%</strong></span></button>`
+      ).join('') + '</div>';
+    root.querySelectorAll('.top-opp-row').forEach(btn => {
+      btn.onclick = () => { $('#opponentSelect').value = btn.dataset.opp; renderH2H(); };
+    });
+  }
+
   function renderStats() {
     const p = selectedPeriod(), s = statsFor(playerId, p.rounds);
     // "Totalt · alla perioder" har ingen key och därmed ingen placering.
@@ -717,6 +760,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     renderProfileForm();
     renderH2H();
     renderRivalrySummary();
+    renderTopOpponents();
   }
 
   function renderH2H() {
