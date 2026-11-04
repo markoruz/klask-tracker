@@ -236,6 +236,12 @@ body:not(.is-admin) .player-remove-btn{display:none}
 /* Profilbilder i ställningen (egen klass — får inte .avatar från global.css) */
 .rank-avatar{width:32px;height:32px;flex:0 0 32px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,var(--card2),var(--panel2));border:1px solid var(--line2);color:var(--text);font-size:12px;font-weight:950;text-transform:uppercase;box-shadow:0 2px 8px rgba(58,43,27,.10)}
 .rank-avatar img{width:100%;height:100%;display:block;object-fit:cover}
+.trophy.joke{font-size:17px;line-height:1}
+.rank-joke-badge{flex:0 0 auto;font-size:10px;font-weight:850;letter-spacing:.2px;padding:2px 7px;border-radius:999px;border:1px dashed var(--gold);color:var(--gold);white-space:nowrap}
+.rank-roast{margin:2px 0 0 41px;font-size:11px;font-weight:600;font-style:italic;color:var(--muted);line-height:1.25}
+body.is-admin .rank-roast{margin-left:33px;font-size:10px}
+@media(max-width:760px){.rank-roast{margin-left:35px}}
+@media(max-width:520px){.rank-joke-badge{display:none}}
 .rank-player-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.is-admin .rank-avatar{width:26px;height:26px;flex-basis:26px;font-size:10px}
 body.is-admin .rank-name a{gap:7px}
@@ -2342,6 +2348,28 @@ body.period-closed #roundPanel.admin-only{display:none}
     }
   }
 
+  /* Skämt: ren presentation – påverkar aldrig placering, statistik eller sparad data.
+     Ta bort hela skämtet genom att sätta name: '' */
+  const LEADER_JOKE = {
+    name: 'David',
+    emoji: '🤡',
+    badges: ['Förtidsfirare', 'Hybris-ledare'],
+    quips: [
+      'Etta i tabellen, sist i ödmjukhet. Bara en av dem är förtjänad.',
+      'Du leder på ren tur och firar som om det vore talang. Pinsamt att se på.',
+      'Toppen är ett räknefel. Tabellen rättar det så fort någon orkar bry sig.',
+      'Självförtroendet är tio gånger större än skickligheten. Och skickligheten är ändå överskattad.',
+      'Bäst i tabellen, sämst på att hålla käften om det. Alla är trötta.',
+      'Hela kontoret väntar på att du ska ramla. Det är det enda vi ser fram emot.',
+      'Du är precis så bra som du låter, och det är det som är problemet. Du låter väldigt bra.',
+      'Du leder inte för att du är bra. Du leder för att de andra är nedslagna av att möta dig.',
+      'Gratulerar till toppen. Njut, det blir din enda gång. Ta en bild.',
+      'Kaxigheten kvalade in direkt. Spelet tog betydligt längre tid.',
+      'Ingen är så imponerad av dig som du själv. Det är en ensam position.',
+      'Ettan i tabellen med nollan i ödmjukhet. Lägg ihop dem så blir det ändå ingen pokal.'
+    ]
+  };
+
   function renderLeaderboard() {
     const root = $('#leaderboard'); root.innerHTML = '';
     if (!state.players.length) { root.innerHTML = '<div class="empty">Ingen ställning ännu.</div>'; return; }
@@ -2366,7 +2394,6 @@ body.period-closed #roundPanel.admin-only{display:none}
         if (diff > 0) changeHtml = `<span class="rank-change up"><span class="arrow">▲</span><span class="num">${diff}</span></span>`;
         else if (diff < 0) changeHtml = `<span class="rank-change down"><span class="arrow">▼</span><span class="num">${Math.abs(diff)}</span></span>`;
       }
-      const positionHtml = qualified ? `<span class="trophy ${cls}">${trophy}</span><div class="rank-pos-stack"><b>${position}</b>${changeHtml}</div>` : '<span class="dnq-label">DNQ</span>';
       const gamesHtml = qualified ? `${p.games}` : `${p.games}/${MIN_MATCHES}`;
       const formDots = (p.form || []).map(result => `<span class="form-dot${result === 'loss' ? ' loss' : ''}" title="${result === 'loss' ? 'Förlust' : 'Ingen förlust'}"></span>`).join('');
       const missingForm = Math.max(0, 6 - (p.form || []).length);
@@ -2374,7 +2401,17 @@ body.period-closed #roundPanel.admin-only{display:none}
       const formHtml = `<div class="rank-form">${emptyDots}${formDots}</div>`;
       const scoreHtml = isAdmin ? `<div class="rank-score">${p.rank_score == null ? '–' : p.rank_score.toFixed(2).replace('.', ',')}</div>` : '';
       row.classList.toggle('admin-score-visible', isAdmin);
-      row.innerHTML = `<div class="rank-pos">${positionHtml}</div><div class="rank-name"><a href="player.html?id=${encodeURIComponent(p.id)}" title="Öppna ${esc(p.name)}s spelarprofil">${rankAvatar(p)}<span class="rank-player-text">${esc(p.name)}</span></a></div><div class="rank-games">${gamesHtml}</div><div class="rank-losses">${p.losses}</div><div class="rank-pct ${pctClass}">${pct}</div>${formHtml}${scoreHtml}`;
+      let jokeBadge = '', jokeLine = '';
+      if (qualified && position === 1 && getViewedPeriod().isCurrent && String(p.name || '').trim().toLowerCase() === LEADER_JOKE.name.toLowerCase()) {
+        const day = new Date().toISOString().slice(0, 10);
+        const kax = 90 + (seededPick(['0','1','2','3','4','5','6','7','8','9'], day + 'k') | 0);
+        jokeBadge = `<span class="rank-joke-badge">${esc(seededPick(LEADER_JOKE.badges, day + 'b').replace('{n}', kax))}</span>`;
+        jokeLine = `<div class="rank-roast">${esc(seededPick(LEADER_JOKE.quips, day + 'q'))}</div>`;
+        trophy = `<span aria-hidden="true">${LEADER_JOKE.emoji}</span>`;
+        cls = 'joke';
+      }
+      const positionHtml = qualified ? `<span class="trophy ${cls}">${trophy}</span><div class="rank-pos-stack"><b>${position}</b>${changeHtml}</div>` : '<span class="dnq-label">DNQ</span>';
+      row.innerHTML = `<div class="rank-pos">${positionHtml}</div><div class="rank-name"><a href="player.html?id=${encodeURIComponent(p.id)}" title="Öppna ${esc(p.name)}s spelarprofil">${rankAvatar(p)}<span class="rank-player-text">${esc(p.name)}</span>${jokeBadge}</a>${jokeLine}</div><div class="rank-games">${gamesHtml}</div><div class="rank-losses">${p.losses}</div><div class="rank-pct ${pctClass}">${pct}</div>${formHtml}${scoreHtml}`;
       root.appendChild(row);
     });
   }
