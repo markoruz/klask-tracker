@@ -1041,7 +1041,20 @@ body.period-closed #roundPanel.admin-only{display:none}
      Data-I/O. Den här sidan äger ALLA skrivningar och skickar därför alltid med
      archive, så att arkivkolumnen aldrig blir inaktuell.
      --------------------------------------------------------------------------- */
-  async function persist() { return Klask.saveState(data, archiveCache); }
+  async function persist() {
+    const ok = await Klask.saveState(data, archiveCache);
+    // Skyddet i shared.js stoppade sparningen (vår vy var gammal): hämta
+    // den riktiga datan så att fliken inte fortsätter med en gammal bild.
+    if (!ok && Klask.lastSaveConflict) await resyncFromServer();
+    return ok;
+  }
+  async function resyncFromServer() {
+    const remote = await Klask.loadState();
+    if (!remote.ok) return; // aldrig ersätt riktig data med tomma standardvärden
+    data = remote.data;
+    archiveCache = remote.archive;
+    render();
+  }
   function saveData() { persist(); }
 
   async function loadPlayerProfiles() {
@@ -1733,6 +1746,7 @@ body.period-closed #roundPanel.admin-only{display:none}
     if (realtimeChannel) return;
     realtimeChannel = sb.channel('klask-state-sync').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'klask_state', filter: 'id=eq.1' }, payload => {
       if (!payload.new) return;
+      Klask.noteStateVersion(payload.new.updated_at);
       const previousNewestId = (data.feedEvents && data.feedEvents[0] && data.feedEvents[0].id) || null;
       const wasClosed = !!(data && data.periodClosed);
       const prevArchiveLen = archiveCache.length;
@@ -2636,7 +2650,8 @@ body.period-closed #roundPanel.admin-only{display:none}
       const playedAt = new Date().toISOString();
       losers.forEach(loserId => { data.rounds.push({ id: data.nextRoundId++, player_ids: playerIds, loser_id: loserId, played_at: playedAt }); });
       addRoundFeedEvents(playerIds, losers, batchId, roundNumber);
-      await persist();
+      const saved = await persist();
+      if (!saved) { render(); return; } // behåll valda spelare/förlorare så att du kan spara igen
       selected.clear(); matchLosers = [null, null, null]; $('#loserStage').classList.add('hidden'); render(); toast('Omgång sparad – 3 matcher registrerade.');
     };
 
@@ -2876,6 +2891,12 @@ body.period-closed #roundPanel.admin-only{display:none}
 
     subscribeRealtime();
     subscribeFeedRealtime();
+    // Om realtidsanslutningen tystnat (sovande dator, flik i bakgrunden) kan
+    // vyn vara gammal. När fliken blir synlig igen kollar vi och hämtar om.
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (await Klask.isStateStale()) await resyncFromServer();
+    });
     sb.channel('klask-player-profiles-index')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'klask_player_profiles' }, async () => { await loadPlayerProfiles(); render(); })
       .subscribe();

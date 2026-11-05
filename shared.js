@@ -758,25 +758,44 @@
    * Hämtar raden id=1, normaliserar och returnerar {data, archive}.
    * Vid fel/saknad rad: felnotis + tomma säkra defaults (ingen seed-data).
    */
+  // Versionen (updated_at) av raden som den här fliken senast läste/sparade.
+  // Används som skydd mot "förlorade uppdateringar": en flik med gammal data
+  // får inte skriva över vad någon annan hunnit spara emellan.
+  let knownStateVersion = null;
+  function noteStateVersion(ts) { if (ts) knownStateVersion = ts; }
+
   async function loadState() {
     try {
-      const { data: row, error } = await sb.from('klask_state').select('data,archive').eq('id', 1).maybeSingle();
+      const { data: row, error } = await sb.from('klask_state').select('data,archive,updated_at').eq('id', 1).maybeSingle();
       if (error) throw error;
       if (!row) {
         console.error('klask_state saknar raden id=1.');
         toast('Kunde inte läsa data från databasen.');
-        return { data: normalizeLoaded({}), archive: [] };
+        return { data: normalizeLoaded({}), archive: [], ok: false };
       }
+      noteStateVersion(row.updated_at);
       return {
         data: normalizeLoaded(row.data || {}),
-        archive: Array.isArray(row.archive) ? row.archive : []
+        archive: Array.isArray(row.archive) ? row.archive : [],
+        ok: true
       };
     } catch (e) {
       console.error('Kunde inte hämta data från Supabase', e);
       toast('Kunde inte ansluta till databasen.');
-      return { data: normalizeLoaded({}), archive: [] };
+      return { data: normalizeLoaded({}), archive: [], ok: false };
     }
   }
+
+  /** Billig koll: har någon annan sparat sedan den här fliken läste? */
+  async function isStateStale() {
+    try {
+      const { data: row, error } = await sb.from('klask_state').select('updated_at').eq('id', 1).maybeSingle();
+      if (error || !row || !knownStateVersion) return false;
+      return new Date(row.updated_at).getTime() !== new Date(knownStateVersion).getTime();
+    } catch (e) { return false; }
+  }
+
+  let lastSaveConflict = false;
 
   /**
    * Skriver tillbaka data (+ archive om det skickas med).
@@ -785,11 +804,21 @@
    * @returns {Promise<boolean>} true om det sparades
    */
   async function saveState(data, archive) {
+    lastSaveConflict = false;
     try {
       const patch = { data, updated_at: new Date().toISOString() };
       if (archive !== undefined) patch.archive = archive;
-      const { error } = await sb.from('klask_state').update(patch).eq('id', 1);
+      let q = sb.from('klask_state').update(patch).eq('id', 1);
+      // Sparar bara om raden är oförändrad sedan vi senast läste den.
+      if (knownStateVersion) q = q.eq('updated_at', knownStateVersion);
+      const { data: rows, error } = await q.select('updated_at');
       if (error) throw error;
+      if (knownStateVersion && (!rows || !rows.length)) {
+        lastSaveConflict = true;
+        toast('Någon annan hann spara först – din vy var gammal. Ingenting skrevs över. Uppdatera sidan och försök igen.');
+        return false;
+      }
+      if (rows && rows[0]) noteStateVersion(rows[0].updated_at);
       return true;
     } catch (e) {
       console.error('Kunde inte spara', e);
@@ -833,6 +862,9 @@
     loadProfiles,
     loadState,
     saveState,
+    noteStateVersion,
+    isStateStale,
+    get lastSaveConflict() { return lastSaveConflict; },
 
     // Ranking
     BAYESIAN_M,
