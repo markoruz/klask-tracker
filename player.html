@@ -64,7 +64,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
   .profile-top-row{grid-template-columns:minmax(0,1.65fr) minmax(280px,.75fr);align-items:stretch}
   .profile-top-left,.profile-top-row .highlights-panel{align-self:stretch;height:auto}
   .profile-top-left .stats-panel{flex:1;display:flex;flex-direction:column}
-  .profile-top-left .stats-panel .form-strip{margin-top:auto}
+  .profile-top-left .stats-panel .strips{margin-top:auto}
 }
 
 /* Hero (profilkortet) ---------------------------------------------------- */
@@ -96,6 +96,24 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
 .form{display:flex;gap:7px}
 .dot{width:13px;height:13px;border-radius:50%;background:var(--green)}
 .dot.loss{background:var(--red)}
+/* Bordsplacering (plats 1–4 utifrån registrerad ordning) ----------------- */
+/* Formremsa + bordsplacering som ett par längst ned i Statistik-rutan. */
+.strips{padding-top:18px;display:flex;flex-direction:column;gap:14px}
+.strips>.form-strip{margin-top:0}
+.seat-strip{padding:14px 16px;border:1px solid var(--line);border-radius:13px;background:var(--card2)}
+.seat-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;flex-wrap:wrap;margin-bottom:10px}
+.seat-head .eyebrow{margin-bottom:0}
+.seats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.seat{padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--panel);min-width:0}
+.seat.top{border-color:var(--teal)}
+.seat span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;font-weight:850;letter-spacing:.05em}
+.seat b{display:block;font-size:22px;margin-top:4px}
+.seat small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.seat-bar{display:block;height:4px;margin-top:8px;border-radius:2px;background:var(--card2);overflow:hidden}
+.seat-bar i{display:block;height:100%;border-radius:2px;background:var(--teal)}
+@media(max-width:650px){
+  .seats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media(max-width:650px){
   .stats{grid-template-columns:repeat(2,1fr)}
   .stats-panel .stat{border:1px solid var(--line);border-radius:12px;background:var(--card2)}
@@ -275,9 +293,18 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
           <select id="periodSelect" class="select"></select>
         </div>
         <div id="stats" class="stats"></div>
-        <div class="form-strip">
-          <div><div class="eyebrow">Form · senaste 6</div><div class="form-note">Senaste matchen visas först</div></div>
-          <div id="form" class="form"></div>
+        <div class="strips">
+          <div class="form-strip">
+            <div><div class="eyebrow">Form · senaste 6</div><div class="form-note">Senaste matchen visas först</div></div>
+            <div id="form" class="form"></div>
+          </div>
+          <div class="seat-strip">
+            <div class="seat-head">
+              <div class="eyebrow">Bordsplacering</div>
+              <div class="form-note" id="seatNote"></div>
+            </div>
+            <div id="seats" class="seats"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -387,6 +414,56 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     const score = Klask.computeRankingScore(games, losses);
     const form = mine.slice(-6).reverse().map(r => Number(r.loser_id) === pid ? 'loss' : 'ok');
     return { games, losses, pct, score, form };
+  }
+
+  /** Matchlistor att räkna plats över. Varje period för sig, eftersom match-id:n
+      börjar om i varje period (en blandad lista skulle gruppera fel). */
+  function selectedRoundSets() {
+    if ($('#periodSelect').value === 'all') return periods().map(p => p.rounds || []);
+    return [selectedPeriod().rounds || []];
+  }
+
+  /** Hur ofta spelaren fått plats 1–4. Plats = positionen i omgångens registrerade
+      spelarordning (player_ids). En omgång = tre matcher med samma fyra spelare,
+      grupperade precis som i Matchhistoriken. */
+  function seatStatsFor(pid) {
+    const seats = [0, 1, 2, 3].map(() => ({ rounds: 0, matches: 0, losses: 0 }));
+    let total = 0;
+    selectedRoundSets().forEach(rounds => {
+      const sorted = [...rounds].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+      for (let i = 0; i < sorted.length; i += 3) {
+        const group = sorted.slice(i, i + 3);
+        const ids = (group[0].player_ids || []).map(Number);
+        const seat = ids.indexOf(pid);
+        if (seat < 0 || seat > 3) continue;
+        seats[seat].rounds++;
+        seats[seat].matches += group.length;
+        seats[seat].losses += group.filter(r => Number(r.loser_id) === pid).length;
+        total++;
+      }
+    });
+    return { seats, total };
+  }
+
+  function renderSeats() {
+    const { seats, total } = seatStatsFor(playerId);
+    $('#seatNote').textContent = total
+      ? `${total} ${total === 1 ? 'omgång' : 'omgångar'} · plats = i vilken ordning namnen registrerats`
+      : '';
+    if (!total) {
+      $('#seats').innerHTML = '<div class="empty" style="grid-column:1/-1">Ingen platsdata för perioden.</div>';
+      return;
+    }
+    const max = Math.max(...seats.map(s => s.rounds));
+    $('#seats').innerHTML = seats.map((s, i) => {
+      const share = s.rounds / total * 100;
+      const lossPct = s.matches ? Math.round(s.losses / s.matches * 100) : null;
+      return `<div class="seat${s.rounds === max ? ' top' : ''}" title="${s.rounds} av ${total} omgångar">` +
+        `<span>Plats ${i + 1}</span><b>${Math.round(share)}%</b>` +
+        `<small>${s.rounds} ${s.rounds === 1 ? 'omgång' : 'omgångar'}</small>` +
+        `<small>${lossPct == null ? 'Inga matcher' : lossPct + '% förluster'}</small>` +
+        `<span class="seat-bar"><i style="width:${(s.rounds / max * 100).toFixed(1)}%"></i></span></div>`;
+    }).join('');
   }
 
   function selectedPeriod() {
@@ -757,6 +834,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
       `<div class="stat"><span>Förlust %</span><b>${s.pct == null ? '–' : s.pct.toFixed(1).replace('.', ',') + '%'}</b></div>` +
       `<div class="stat"><span>Bayesian score</span><b>${s.score == null ? '–' : s.score.toFixed(2).replace('.', ',')}</b></div>` +
       `<div class="stat"><span>Placering</span><b>${position ? position + '.' : '–'}</b></div>`;
+    renderSeats();
     renderProfileForm();
     renderH2H();
     renderRivalrySummary();

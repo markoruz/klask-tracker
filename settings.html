@@ -88,6 +88,12 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     <p style="color:var(--muted);margin:6px 0 0">Skicka en återställningslänk eller ta bort en kontokoppling.</p>
     <div id="adminPlayersList" class="admin-players-list">Laddar…</div>
   </section>
+
+  <section class="panel settings-section" id="exportSection" style="display:none">
+    <h2>Dataexport</h2>
+    <p style="color:var(--muted);margin:6px 0 12px">Exportera hela den aktuella listan för säkerhetskopia eller analys.</p>
+    <button id="exportData" type="button" class="btn btn-primary">Exportera data</button>
+  </section>
 </main>
 
 <div id="auth-modal-slot"></div>
@@ -119,6 +125,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     document.getElementById('signedOutHint').style.display = isSignedIn ? 'none' : '';
     document.getElementById('notifSection').style.display = isSignedIn ? '' : 'none';
     document.getElementById('adminSection').style.display = isAdmin ? '' : 'none';
+    document.getElementById('exportSection').style.display = isAdmin ? '' : 'none';
     if (isSignedIn) renderNotifSection();
     if (isAdmin) loadAdminData();
   }
@@ -283,6 +290,29 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     renderAdminPlayers();
   }
 
+  /** Hämtar färsk data från databasen och laddar ner den som en JSON-fil. */
+  function safeName(v) { return String(v || 'KLASK').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-') || 'KLASK'; }
+  async function exportData() {
+    const btn = document.getElementById('exportData');
+    btn.disabled = true;
+    try {
+      const remote = await Klask.loadState();
+      if (!remote.ok) { Klask.toast('Kunde inte hämta datan – ingen fil skapades.'); return; }
+      const data = remote.data;
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const d = new Date();
+      const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'KLASK-' + safeName(data.listName || 'data') + '-' + date + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      Klask.toast('Data exporterad');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function init() {
     Klask.mountAuthModal({
       onSignIn: s => { isSignedIn = s.signedIn; isAdmin = s.isAdmin; onAuthStateUpdate(); }
@@ -294,6 +324,7 @@ body{margin:0;background:var(--body-bg);color:var(--text);font-family:Poppins,sy
     onAuthStateUpdate();
 
     document.getElementById('passwordSubmit').onclick = submitPasswordChange;
+    document.getElementById('exportData').onclick = exportData;
 
     Klask.auth.onChange(async (event, session) => {
       isSignedIn = !!session;

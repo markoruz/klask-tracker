@@ -380,11 +380,26 @@ body.is-admin .feed-reaction{padding:2px 6px;font-size:10px;gap:3px}
    --------------------------------------------------------------------------- */
 .archive-panel{padding:14px;margin-top:8px}
 .archive-panel p{margin:0 0 10px;color:var(--soft);font-size:11px}
-.hall-of-fame-panel{margin-top:8px;padding:16px}
-.hall-of-fame-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}
-.hall-of-fame-head h2{margin:0 0 4px;font-size:20px}
-.hall-of-fame-head p{margin:0;color:var(--soft);font-size:11px}
+/* En enda ruta i linje med Matchhistorik (samma padding + rubrik). */
+.hall-of-fame-panel{margin-top:0;padding:14px;display:flex;flex-direction:column;min-width:0}
+.hall-of-fame-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.hall-of-fame-head h2{margin:0;font-size:22px}
+.hof-nav{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-weight:800}
+.hof-nav-btn{width:30px;height:30px;padding:0;border-radius:50%;border:1px solid var(--line2);background:var(--panel);color:var(--text);font-size:18px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.hof-nav-btn:hover:not(:disabled){border-color:var(--teal);color:var(--teal)}
+.hof-nav-btn:disabled{opacity:.35;cursor:default}
 .archive-list{display:flex;flex-direction:column;gap:8px}
+/* Perioderna ligger bredvid varandra och snäpper in en i taget (svep/trackpad/pilar). */
+.archive-carousel{flex:1 1 auto;flex-direction:row;gap:10px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch;outline:none}
+.archive-carousel::-webkit-scrollbar{display:none}
+.archive-carousel:focus-visible{box-shadow:0 0 0 2px var(--teal);border-radius:12px}
+.archive-carousel>.archive-month{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;display:flex}
+.archive-carousel>.archive-month>.archive-head{flex:1 1 0;min-width:0}
+.archive-carousel>.archive-empty{flex:0 0 100%}
+.hof-dots{display:flex;justify-content:center;gap:7px;margin-top:10px;min-height:8px}
+.hof-dots:empty{display:none}
+.hof-dot{width:8px;height:8px;padding:0;border-radius:50%;border:0;background:var(--line2);cursor:pointer}
+.hof-dot.active{background:var(--teal);transform:scale(1.25)}
 .archive-month{position:relative;border:1px solid var(--line);border-radius:12px;background:linear-gradient(145deg,var(--panel),var(--card2));overflow:hidden}
 .archive-head{position:relative;display:block;min-height:118px;padding:12px 12px 34px}
 .archive-head strong{font-size:14px}
@@ -536,11 +551,6 @@ body.period-closed .history-panel [data-edit-match]{display:none}
 /* ---------------------------------------------------------------------------
    10. Dataexport
    --------------------------------------------------------------------------- */
-.export-panel{padding:14px;margin-top:8px}
-.export-panel h2{font-size:18px;margin:0 0 6px}
-.export-panel p{margin:0 0 10px;color:var(--soft);font-size:11px}
-.export-actions{display:flex;gap:8px;flex-wrap:wrap}
-.export-actions .btn{flex:1;min-width:150px}
 
 /* ---------------------------------------------------------------------------
    11. Layout
@@ -563,7 +573,7 @@ body.period-closed .history-panel [data-edit-match]{display:none}
 /* Dataexport hålls kompakt och knuffas ner till botten av kolumnen (istället
    för att sträckas ut till en stor, halvtom ruta) så att undersidan hamnar i
    linje med Matchhistorik. */
-.hof-col>.export-panel{margin-top:auto}
+.hof-col>.hall-of-fame-panel{flex:1 1 auto}
 .hof-history-row>.hof-col,
 .hof-history-row>.history-panel{width:100%;min-width:0;margin-top:0}
 /* Hall of Fame 40 % / Matchhistorik 60 %. */
@@ -870,20 +880,15 @@ body.period-closed #roundPanel.admin-only{display:none}
         <div class="hof-col">
           <section class="panel archive-panel hall-of-fame-panel">
             <div class="hall-of-fame-head">
-              <div>
-                <h2>Hall of Fame</h2>
-                <p>Topp 3 från varje avslutad period.</p>
+              <h2>Hall of Fame</h2>
+              <div id="hofNav" class="hof-nav hidden">
+                <button type="button" id="hofPrev" class="hof-nav-btn" aria-label="Föregående period">‹</button>
+                <span id="hofCount"></span>
+                <button type="button" id="hofNext" class="hof-nav-btn" aria-label="Nästa period">›</button>
               </div>
             </div>
-            <div id="archiveList" class="archive-list"></div>
-          </section>
-
-          <section class="panel export-panel admin-only">
-            <h2>Dataexport</h2>
-            <p>Exportera hela den aktuella listan för säkerhetskopia eller analys.</p>
-            <div class="export-actions">
-              <button id="exportData" type="button" class="btn btn-primary">Exportera data</button>
-            </div>
+            <div id="archiveList" class="archive-list archive-carousel" tabindex="0" role="region" aria-label="Hall of Fame – svep mellan perioder"></div>
+            <div id="hofDots" class="hof-dots"></div>
           </section>
         </div>
         <section class="panel history-panel"><h2>Matchhistorik</h2><div id="history" class="history-list"></div></section>
@@ -2081,15 +2086,92 @@ body.period-closed #roundPanel.admin-only{display:none}
   }
   function closeArchiveModal() { $('#archiveModal')?.classList.add('hidden'); }
 
+  /* Hall of Fame som karusell: en period i taget, svep/trackpad/pilar/prickar. */
+  let hofIndex = 0;
+  let hofBound = false;
+  let hofTarget = null, hofTargetTimer = null;
+  function hofSlides() { return [...document.querySelectorAll('#archiveList .archive-month')]; }
+  function hofStep() {
+    const root = $('#archiveList'), s = hofSlides();
+    return s.length > 1 ? (s[1].offsetLeft - s[0].offsetLeft) : (root ? root.clientWidth : 0);
+  }
+  function updateHofNav() {
+    const n = hofSlides().length;
+    $('#hofNav')?.classList.toggle('hidden', n < 2);
+    const prev = $('#hofPrev'), next = $('#hofNext'), count = $('#hofCount');
+    if (prev) prev.disabled = hofIndex <= 0;
+    if (next) next.disabled = hofIndex >= n - 1;
+    if (count) count.textContent = n ? `${hofIndex + 1} / ${n}` : '';
+    document.querySelectorAll('#hofDots .hof-dot').forEach((d, i) => d.classList.toggle('active', i === hofIndex));
+  }
+  function hofGo(i, smooth) {
+    const root = $('#archiveList'), n = hofSlides().length;
+    if (!root || !n) return;
+    hofIndex = Math.max(0, Math.min(n - 1, i));
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = smooth && !reduce;
+    // Under en programstyrd mjuk scroll ska scroll-lyssnaren inte skriva över
+    // indexet med mellanlägen (annars flimrar räknaren och snabba klick hamnar fel).
+    clearTimeout(hofTargetTimer);
+    hofTarget = animate ? hofIndex : null;
+    if (animate) hofTargetTimer = setTimeout(() => { hofTarget = null; }, 2500);
+    root.scrollTo({ left: hofIndex * hofStep(), behavior: animate ? 'smooth' : 'auto' });
+    updateHofNav();
+  }
+  function bindHofCarousel() {
+    if (hofBound) return;
+    const root = $('#archiveList');
+    if (!root) return;
+    hofBound = true;
+    let ticking = false;
+    root.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const step = hofStep();
+        if (!step) return;
+        if (hofTarget !== null) {
+          if (Math.abs(root.scrollLeft - hofTarget * step) < 2) { hofTarget = null; clearTimeout(hofTargetTimer); }
+          return;
+        }
+        const idx = Math.max(0, Math.min(hofSlides().length - 1, Math.round(root.scrollLeft / step)));
+        if (idx !== hofIndex) { hofIndex = idx; updateHofNav(); }
+      });
+    }, { passive: true });
+    // Egen svepning/hjulscroll avbryter en pågående programstyrd scroll.
+    ['touchstart', 'wheel', 'pointerdown'].forEach(ev => root.addEventListener(ev, () => { hofTarget = null; }, { passive: true }));
+    root.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); hofGo(hofIndex - 1, true); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); hofGo(hofIndex + 1, true); }
+    });
+    $('#hofPrev')?.addEventListener('click', () => hofGo(hofIndex - 1, true));
+    $('#hofNext')?.addEventListener('click', () => hofGo(hofIndex + 1, true));
+    window.addEventListener('resize', () => hofGo(hofIndex, false));
+  }
+
   function renderArchive() {
     const root = $('#archiveList');
     if (!root) return;
+    bindHofCarousel();
     root.innerHTML = '';
+    const dots = $('#hofDots');
+    if (dots) dots.innerHTML = '';
     if (!archiveCache.length) {
       root.innerHTML = '<div class="archive-empty">Inga avslutade perioder i Hall of Fame ännu.</div>';
+      hofIndex = 0;
+      updateHofNav();
       return;
     }
-    archiveCache.forEach(item => {
+    archiveCache.forEach((item, idx) => {
+      if (dots && archiveCache.length <= 10) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'hof-dot';
+        dot.setAttribute('aria-label', `Visa ${item.name || 'period ' + (idx + 1)}`);
+        dot.onclick = () => hofGo(idx, true);
+        dots.appendChild(dot);
+      }
       const box = document.createElement('div');
       box.className = 'archive-month';
       const fullRanking = item.ranking || [];
@@ -2120,6 +2202,8 @@ body.period-closed #roundPanel.admin-only{display:none}
       };
       root.appendChild(box);
     });
+    // render() körs ofta (t.ex. via realtid) – behåll den period man tittar på.
+    hofGo(Math.min(hofIndex, archiveCache.length - 1), false);
   }
 
   function openArchiveEdit(item) {
@@ -2565,22 +2649,6 @@ body.period-closed #roundPanel.admin-only{display:none}
   }
 
   /* ---------------------------------------------------------------------------
-     Dataexport
-     --------------------------------------------------------------------------- */
-  function safeName(v) { return String(v || 'KLASK').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-') || 'KLASK'; }
-  function exportCurrentData() {
-    const raw = JSON.stringify(data);
-    const blob = new Blob([raw], { type: 'application/json' });
-    const a = document.createElement('a');
-    const d = new Date(), date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'KLASK-' + safeName(data.listName || 'data') + '-' + date + '.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast('Data exporterad');
-  }
-
-  /* ---------------------------------------------------------------------------
      Händelselyssnare
      --------------------------------------------------------------------------- */
   function bindEvents() {
@@ -2799,7 +2867,6 @@ body.period-closed #roundPanel.admin-only{display:none}
       await persist(); render(); toast('Perioden togs bort.');
     };
     $('#rankingInfoBtn').onclick = () => $('#rankingInfo').classList.toggle('hidden');
-    $('#exportData').onclick = exportCurrentData;
   }
 
   /* ---------------------------------------------------------------------------
